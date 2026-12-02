@@ -1,209 +1,186 @@
 package com.ciciandlu.deskpet
 
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import android.webkit.WebView
-import io.github.jan.supabase.SupabaseClient
-import io.github.jan.supabase.createSupabaseClient
-import io.github.jan.supabase.postgrest.Postgrest
-import io.github.jan.supabase.postgrest.from
-import io.github.jan.supabase.realtime.Realtime
-import io.github.jan.supabase.realtime.channel
-import io.github.jan.supabase.realtime.postgresChangeFlow
-import io.github.jan.supabase.realtime.PostgresAction
-import io.github.jan.supabase.realtime.RealtimeChannel
-import kotlinx.coroutines.*
-import kotlinx.coroutines.flow.launchIn
-import kotlinx.coroutines.flow.onEach
-import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.*
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.IOException
+import java.util.concurrent.TimeUnit
 
 /**
- * Supabase 通信管理器
+ * Supabase 通信管理器（纯 OkHttp 实现）
  *
  * 职责：
- * 1. 订阅 pet_commands 表的 INSERT → 收到 AI 指令后调用 WebView 的 aiSpeak()
- * 2. 提供 pushEvent() 把桌宠感知事件写入 pet_events 表
+ * 1. 通过 REST API 轮询 pet_commands 表 → 调用 WebView 的 aiSpeak()
+ * 2. 提供 pushEvent() 写入 pet_events 表
+ *
+ * 不依赖 Supabase Kotlin SDK，只用 OkHttp + org.json
  */
 class SupabaseManager {
 
     companion object {
         private const val TAG = "SupabaseManager"
+        private const val POLL_INTERVAL_MS = 3000L // 3秒轮询一次
+        private val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
     }
 
-    private lateinit var client: SupabaseClient
-    private var channel: RealtimeChannel? = null
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val mainHandler = Handler(Looper.getMainLooper())
     private var webView: WebView? = null
+    private var supabaseUrl = ""
+    private var supabaseKey = ""
+    private var running = false
 
-    // === 数据类 ===
-
-    @Serializable
-    data class PetCommand(
-        val id: Long? = null,
-        val text: String,
-        val emotion: String = "idle",
-        val style: String = "normal",
-        val consumed: Boolean = false
-    )
-
-    @Serializable
-    data class PetEvent(
-        val event_type: String,
-        val event_data: String
-    )
+    private val client = OkHttpClient.Builder()
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(10, TimeUnit.SECONDS)
+        .build()
 
     /**
-     * 初始化 Supabase 客户端并连接 Realtime
+     * 启动 Supabase 通信
      */
     fun start(wv: WebView) {
         webView = wv
+        supabaseUrl = BuildConfig.SUPABASE_URL.trimEnd('/')
+        supabaseKey = BuildConfig.SUPABASE_ANON_KEY
 
-        val url = BuildConfig.SUPABASE_URL
-        val key = BuildConfig.SUPABASE_ANON_KEY
-
-        // 未配置则跳过
-        if (url.contains("YOUR_PROJECT") || key.contains("YOUR_ANON_KEY")) {
-            Log.w(TAG, "Supabase 未配置，跳过连接。请在 app/build.gradle.kts 中填入你的 URL 和 Key")
+        if (supabaseUrl.contains("YOUR_PROJECT") || supabaseKey.contains("YOUR_ANON_KEY")) {
+            Log.w(TAG, "Supabase 未配置，跳过连接")
             return
         }
 
-        client = createSupabaseClient(url, key) {
-            install(Postgrest)
-            install(Realtime)
-        }
-
-        // 订阅 pet_commands
-        subscribeCommands()
-
-        // 消费启动前未读的指令
-        consumePendingCommands()
+        running = true
+        pollCommands()
+        Log.d(TAG, "Supabase 通信已启动（轮询模式）")
     }
 
     /**
-     * 停止连接
+     * 停止通信
      */
     fun stop() {
-        scope.coroutineContext.cancelChildren()
-        scope.launch {
-            try {
-                channel?.unsubscribe()
-            } catch (_: Exception) {}
-        }
+        running = false
+        mainHandler.removeCallbacksAndMessages(null)
         webView = null
     }
 
     /**
-     * 订阅 pet_commands 表 INSERT 事件
+     * 轮询未消费的指令
      */
-    private fun subscribeCommands() {
-        scope.launch {
-            try {
-                val ch = client.channel("pet-commands")
-                channel = ch
+    private fun pollCommands() {
+        if (!running) return
 
-                ch.postgresChangeFlow<PostgresAction.Insert>(
-                    schema = "public"
-                ) {
-                    table = "pet_commands"
-                }.onEach { action ->
-                    handleInsert(action)
-                }.launchIn(scope)
+        val url = "$supabaseUrl/rest/v1/pet_commands?consumed=eq.false&order=created_at.asc&limit=5"
 
-                ch.subscribe()
-                Log.d(TAG, "Realtime 订阅成功")
-            } catch (e: Exception) {
-                Log.e(TAG, "Realtime 订阅失败: ${e.message}")
-            }
-        }
-    }
+        val request = Request.Builder()
+            .url(url)
+            .addHeader("apikey", supabaseKey)
+            .addHeader("Authorization", "Bearer $supabaseKey")
+            .addHeader("Accept", "application/json")
+            .get()
+            .build()
 
-    /**
-     * 处理收到的 INSERT 事件
-     */
-    private suspend fun handleInsert(action: PostgresAction.Insert) {
-        try {
-            val record = action.record
-            val id = record["id"]?.jsonPrimitive?.content?.toLongOrNull() ?: return
-            val text = record["text"]?.jsonPrimitive?.content ?: return
-            val emotion = record["emotion"]?.jsonPrimitive?.content ?: "idle"
-            val style = record["style"]?.jsonPrimitive?.content ?: "normal"
-
-            // ��主线程调用 WebView
-            withContext(Dispatchers.Main) {
-                webView?.evaluateJavascript(
-                    "aiSpeak('${escapeJs(text)}','$emotion','$style')", null
-                )
+        client.newCall(request).enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                Log.e(TAG, "轮询失败: ${e.message}")
+                scheduleNextPoll()
             }
 
-            // 标记已消费
-            markConsumed(id)
-        } catch (e: Exception) {
-            Log.e(TAG, "处理指令失败: ${e.message}")
-        }
-    }
+            override fun onResponse(call: Call, response: Response) {
+                try {
+                    val body = response.body?.string() ?: "[]"
+                    val arr = JSONArray(body)
 
-    /**
-     * 启动时消费未读指令
-     */
-    private fun consumePendingCommands() {
-        scope.launch {
-            try {
-                val commands = client.from("pet_commands")
-                    .select {
-                        filter { eq("consumed", false) }
-                    }
-                    .decodeList<PetCommand>()
+                    for (i in 0 until arr.length()) {
+                        val obj = arr.getJSONObject(i)
+                        val id = obj.getLong("id")
+                        val text = obj.getString("text")
+                        val emotion = obj.optString("emotion", "idle")
+                        val style = obj.optString("style", "normal")
 
-                for (cmd in commands) {
-                    withContext(Dispatchers.Main) {
-                        webView?.evaluateJavascript(
-                            "aiSpeak('${escapeJs(cmd.text)}','${cmd.emotion}','${cmd.style}')",
-                            null
-                        )
+                        mainHandler.post {
+                            webView?.evaluateJavascript(
+                                "aiSpeak('${escapeJs(text)}','$emotion','$style')", null
+                            )
+                        }
+
+                        markConsumed(id)
                     }
-                    cmd.id?.let { markConsumed(it) }
-                    delay(2000) // 间隔2秒逐条显示
+                } catch (e: Exception) {
+                    Log.e(TAG, "解析指令失败: ${e.message}")
+                } finally {
+                    scheduleNextPoll()
                 }
-            } catch (e: Exception) {
-                Log.e(TAG, "消费待处理指令失败: ${e.message}")
             }
+        })
+    }
+
+    private fun scheduleNextPoll() {
+        if (running) {
+            mainHandler.postDelayed({ pollCommands() }, POLL_INTERVAL_MS)
         }
     }
 
     /**
      * 标记指令已消费
      */
-    private suspend fun markConsumed(id: Long) {
-        try {
-            client.from("pet_commands").update({
-                set("consumed", true)
-            }) {
-                filter { eq("id", id) }
+    private fun markConsumed(id: Long) {
+        val url = "$supabaseUrl/rest/v1/pet_commands?id=eq.$id"
+        val jsonBody = "{\"consumed\":true}"
+
+        val request = Request.Builder()
+            .url(url)
+            .addHeader("apikey", supabaseKey)
+            .addHeader("Authorization", "Bearer $supabaseKey")
+            .addHeader("Content-Type", "application/json")
+            .addHeader("Prefer", "return=minimal")
+            .patch(jsonBody.toRequestBody(JSON_MEDIA))
+            .build()
+
+        client.newCall(request).enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                Log.e(TAG, "标记消费失败: ${e.message}")
             }
-        } catch (e: Exception) {
-            Log.e(TAG, "标记消费失败: ${e.message}")
-        }
+            override fun onResponse(call: Call, response: Response) {
+                response.close()
+            }
+        })
     }
 
     /**
      * 推送感知事件到 pet_events 表
      */
     fun pushEvent(type: String, data: String) {
-        scope.launch {
-            try {
-                client.from("pet_events").insert(
-                    PetEvent(event_type = type, event_data = data)
-                )
-            } catch (e: Exception) {
+        if (!running) return
+
+        val url = "$supabaseUrl/rest/v1/pet_events"
+        val jsonBody = JSONObject().apply {
+            put("event_type", type)
+            put("event_data", data)
+        }.toString()
+
+        val request = Request.Builder()
+            .url(url)
+            .addHeader("apikey", supabaseKey)
+            .addHeader("Authorization", "Bearer $supabaseKey")
+            .addHeader("Content-Type", "application/json")
+            .addHeader("Prefer", "return=minimal")
+            .post(jsonBody.toRequestBody(JSON_MEDIA))
+            .build()
+
+        client.newCall(request).enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
                 Log.e(TAG, "推送事件失败: ${e.message}")
             }
-        }
+            override fun onResponse(call: Call, response: Response) {
+                response.close()
+            }
+        })
     }
 
-    /**
-     * 转义 JS 字符串中的特殊字符
-     */
     private fun escapeJs(s: String): String {
         return s.replace("\\", "\\\\")
             .replace("'", "\\'")

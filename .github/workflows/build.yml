@@ -18,9 +18,6 @@ jobs:
       with:
         java-version: '17'
         distribution: 'temurin'
-        
-    - name: 设置 Android SDK
-      uses: android-actions/setup-android@v3
 
     - name: 授予 Gradle 执行权限
       run: chmod +x ./gradlew

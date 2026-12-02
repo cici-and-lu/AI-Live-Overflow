@@ -1,7 +1,6 @@
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
-    id("org.jetbrains.kotlin.plugin.serialization")
 }
 
 android {
@@ -47,14 +46,9 @@ dependencies {
     implementation("androidx.appcompat:appcompat:1.6.1")
     implementation("com.google.android.material:material:1.11.0")
 
-    // Supabase Kotlin SDK
-    implementation(platform("io.github.jan-tennert.supabase:bom:3.0.3"))
-    implementation("io.github.jan-tennert.supabase:postgrest-kt")
-    implementation("io.github.jan-tennert.supabase:realtime-kt")
+    // OkHttp (Supabase REST + WebSocket)
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
 
-    // Ktor 引擎 (Supabase 底层 HTTP 客户端)
-    implementation("io.ktor:ktor-client-okhttp:2.3.12")
-
-    // Kotlin 序列化
-    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.6.3")
+    // JSON 解析
+    implementation("org.json:json:20231013")
 }
