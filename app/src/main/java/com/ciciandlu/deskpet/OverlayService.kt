@@ -57,6 +57,7 @@ class OverlayService : Service() {
                     )
                     supabaseManager?.pushEvent("battery", "low")
                 }
+                else -> { /* 其他 action 忽略 */ }
             }
         }
         return START_STICKY
