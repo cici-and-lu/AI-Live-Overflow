@@ -17,6 +17,7 @@ class OverlayService : Service() {
     private var overlayView: WebView? = null
     private var params: WindowManager.LayoutParams? = null
     private var senseManager: SenseManager? = null
+    private var supabaseManager: SupabaseManager? = null
 
     companion object {
         private const val CHANNEL_ID = "pet_overlay_channel"
@@ -42,16 +43,19 @@ class OverlayService : Service() {
                     overlayView?.evaluateJavascript(
                         "onSenseEvent('charging','connected')", null
                     )
+                    supabaseManager?.pushEvent("charging", "connected")
                 }
                 Intent.ACTION_POWER_DISCONNECTED -> {
                     overlayView?.evaluateJavascript(
                         "onSenseEvent('charging','disconnected')", null
                     )
+                    supabaseManager?.pushEvent("charging", "disconnected")
                 }
                 Intent.ACTION_BATTERY_LOW -> {
                     overlayView?.evaluateJavascript(
                         "onSenseEvent('battery','low')", null
                     )
+                    supabaseManager?.pushEvent("battery", "low")
                 }
             }
         }
@@ -61,6 +65,7 @@ class OverlayService : Service() {
     override fun onDestroy() {
         super.onDestroy()
         senseManager?.stop()
+        supabaseManager?.stop()
         overlayView?.let { windowManager?.removeView(it) }
     }
 
@@ -94,8 +99,11 @@ class OverlayService : Service() {
             webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
-                    // WebView 加载完成后启动感知系统
+                    // WebView 加载完成后启动感知系统和 Supabase
                     senseManager = SenseManager(this@OverlayService).also {
+                        it.start(this@apply)
+                    }
+                    supabaseManager = SupabaseManager().also {
                         it.start(this@apply)
                     }
                 }
@@ -160,14 +168,17 @@ class OverlayService : Service() {
 
     private fun onTap() {
         overlayView?.evaluateJavascript("onTap()", null)
+        supabaseManager?.pushEvent("gesture", "tap")
     }
 
     private fun onDoubleTap() {
         overlayView?.evaluateJavascript("onDoubleTap()", null)
+        supabaseManager?.pushEvent("gesture", "double_tap")
     }
 
     private fun onLongPress() {
         overlayView?.evaluateJavascript("onLongPress()", null)
+        supabaseManager?.pushEvent("gesture", "long_press")
     }
 
     fun setEmotion(emotion: String) {
