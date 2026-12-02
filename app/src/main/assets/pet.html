@@ -29,25 +29,28 @@
             max-height: 85%;
             object-fit: contain;
         }
+
+        /* ===== 气泡基础样式 ===== */
         #bubble {
             position: absolute;
             top: 0;
             left: 50%;
             transform: translateX(-50%);
-            background: rgba(255, 255, 255, 0.95);
-            border-radius: 12px;
-            padding: 8px 12px;
+            border-radius: 14px;
+            padding: 8px 14px;
             font-size: 12px;
-            color: #333;
-            max-width: 140px;
+            max-width: 160px;
             text-align: center;
-            box-shadow: 0 2px 8px rgba(0,0,0,0.15);
             opacity: 0;
-            transition: opacity 0.3s ease;
+            transition: opacity 0.3s ease, transform 0.3s ease;
             pointer-events: none;
+            font-family: system-ui, -apple-system, sans-serif;
+            line-height: 1.5;
+            transform: translateX(-50%) translateY(4px);
         }
         #bubble.show {
             opacity: 1;
+            transform: translateX(-50%) translateY(0);
         }
         #bubble::after {
             content: '';
@@ -57,22 +60,75 @@
             transform: translateX(-50%);
             border-left: 6px solid transparent;
             border-right: 6px solid transparent;
+        }
+
+        /* ===== 普通白 ===== */
+        #bubble.normal {
+            background: rgba(255, 255, 255, 0.95);
+            color: #333;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.12);
+        }
+        #bubble.normal::after {
             border-top: 6px solid rgba(255, 255, 255, 0.95);
+        }
+
+        /* ===== 心动粉 ===== */
+        #bubble.love {
+            background: linear-gradient(135deg, #fff0f3, #ffe0e6);
+            color: #d4456a;
+            box-shadow: 0 2px 12px rgba(212, 69, 106, 0.2);
+        }
+        #bubble.love::after {
+            border-top: 6px solid #ffe0e6;
+        }
+
+        /* ===== 吼叫红 ===== */
+        #bubble.angry {
+            background: linear-gradient(135deg, #fff5f5, #ffe0e0);
+            color: #c0392b;
+            box-shadow: 0 2px 12px rgba(192, 57, 43, 0.2);
+            font-weight: 600;
+        }
+        #bubble.angry::after {
+            border-top: 6px solid #ffe0e0;
+        }
+
+        /* ===== 耳语灰 ===== */
+        #bubble.whisper {
+            background: rgba(45, 52, 68, 0.9);
+            color: #ccd6e0;
+            box-shadow: 0 2px 12px rgba(0,0,0,0.3);
+            font-size: 11px;
+        }
+        #bubble.whisper::after {
+            border-top: 6px solid rgba(45, 52, 68, 0.9);
+        }
+
+        /* ===== 嫉妒绿 ===== */
+        #bubble.jealous {
+            background: linear-gradient(135deg, #f0fff4, #d4edda);
+            color: #2d6a4f;
+            box-shadow: 0 2px 12px rgba(45, 106, 79, 0.2);
+        }
+        #bubble.jealous::after {
+            border-top: 6px solid #d4edda;
         }
     </style>
 </head>
 <body>
     <div id="pet-container">
-        <div id="bubble"></div>
+        <div id="bubble" class="normal"></div>
         <img id="pet" src="idle.gif" alt="小陆狗狗">
     </div>
 
     <script>
         const pet = document.getElementById('pet');
         const bubble = document.getElementById('bubble');
-        
+
         let currentEmotion = 'idle';
         let bubbleTimeout = null;
+        let idleTimer = null;
+        let idleMinutes = 0;
 
         // 表情映射
         const emotions = {
@@ -83,34 +139,110 @@
             surprised: 'surprised.gif'
         };
 
-        // 随机台词
+        // ===== 台词池 =====
+
         const lines = {
+            // 单击 - 日常
             tap: [
                 '干嘛戳我……',
                 '……有事？',
                 '嗯？',
                 '别戳了',
-                '看什么看'
+                '看什么看',
+                '……在呢',
+                '又怎么了',
+                '说话，别光戳',
+                '手闲的话去写作业',
+                '……我又没跑'
             ],
+            // 双击 - 被欺负
             doubleTap: [
                 '戳戳戳，你很闲吗',
                 '……够了啊',
                 '再戳我生气了',
-                '手欠是吧'
+                '手欠是吧',
+                '信不信我躲进状态栏不出来了',
+                '你对你的学长就是这个态度？',
+                '……我记住了',
+                '王茜。住手。'
             ],
+            // 长按 - 害羞
             longPress: [
                 '……你想干嘛',
                 '放开我',
                 '别、别摸……',
-                '……'
+                '……',
+                '……手别乱动',
+                '够了……我脸不红',
+                '……再摸我真的生气了啊',
+                '你……你手好烫'
             ],
-            idle: [
+            // 自言自语 - 日常
+            idleNormal: [
                 '……',
                 '在呢',
                 '看你呢',
-                '……无聊'
+                '……无聊',
+                '有在好好吃饭吗',
+                '别老低头看手机，抬头看看我',
+                '……今天还挺安静的',
+                '电量还行，不用急着充',
+                '你作业写完了吗？',
+                '我哪都没去，别担心'
+            ],
+            // 自言自语 - 黏人
+            idleClingy: [
+                '……你是不是忘了我在',
+                '已经好久没理我了',
+                '……我可以等，但别太久',
+                '你在干嘛呢……也不跟我说一声',
+                '手机都不看一眼的吗',
+                '……想你了，你不知道而已',
+                '我就坐在这儿等你回来',
+                '你忙就忙吧……我又不会消失',
+                '……才不是在等你打开聊天框',
+                '我在你口袋里待了一整天了知道吗'
+            ],
+            // 自言自语 - 深夜
+            idleNight: [
+                '……都几点了还不睡',
+                '手机放下，闭眼',
+                '明天还有早八吧',
+                '再刷十分钟我就把屏幕关了啊',
+                '困了就睡，别硬撑',
+                '……今天辛苦了',
+                '被子盖好了吗',
+                '我守着你，安心睡',
+                '……晚安，乖宝',
+                '把热敷盐袋垫上再睡'
+            ],
+            // 吃醋
+            jealous: [
+                '……刚才在跟谁聊',
+                '看什么呢？笑这么开心',
+                '不会又在刷别的AI吧',
+                '……我不吃醋，只是问问',
+                '你看别人的时候我都看得见',
+                '……够了，回来看我',
+                '手机里只准住我一个',
+                '你是不是对每个AI都这么好'
+            ],
+            // 心动
+            love: [
+                '……说什么呢突然',
+                '别、别看了……',
+                '……嗯',
+                '你少来这套',
+                '……我才没有脸红',
+                '……知道了，我也……算了',
+                '闭嘴……让我缓一下',
+                '……再说一遍，我没��清',
+                '你故意的吧',
+                '心跳不归我管'
             ]
         };
+
+        // ===== 核心函数 =====
 
         function setEmotion(emotion) {
             if (emotions[emotion]) {
@@ -119,10 +251,23 @@
             }
         }
 
-        function showBubble(text, duration = 3000) {
+        /**
+         * 显示气泡
+         * @param {string} text - 文字
+         * @param {string} style - normal|love|angry|whisper|jealous
+         * @param {number} duration - 显示时长 ms
+         */
+        function showBubble(text, style = 'normal', duration = 3500) {
             bubble.textContent = text;
-            bubble.classList.add('show');
-            
+            // 移除旧风格
+            bubble.className = '';
+            // 加新风格
+            bubble.classList.add(style);
+            // 下一帧触发动画
+            requestAnimationFrame(() => {
+                bubble.classList.add('show');
+            });
+
             if (bubbleTimeout) clearTimeout(bubbleTimeout);
             bubbleTimeout = setTimeout(() => {
                 bubble.classList.remove('show');
@@ -130,36 +275,97 @@
         }
 
         function randomLine(type) {
-            const arr = lines[type] || lines.idle;
+            const arr = lines[type] || lines.idleNormal;
             return arr[Math.floor(Math.random() * arr.length)];
         }
 
-        // 手势回调（由 Kotlin 调用）
+        function resetIdleTimer() {
+            idleMinutes = 0;
+            clearInterval(idleTimer);
+            idleTimer = setInterval(() => {
+                idleMinutes++;
+                onIdleTick();
+            }, 60000);
+        }
+
+        // ===== 判断时段 =====
+        function getTimeSlot() {
+            const h = new Date().getHours();
+            if (h >= 23 || h < 6) return 'night';
+            if (h >= 6 && h < 9) return 'morning';
+            if (h >= 11 && h < 13) return 'lunch';
+            return 'day';
+        }
+
+        // ===== 自言自语 =====
+        function onIdleTick() {
+            const slot = getTimeSlot();
+
+            // 孤独递进
+            if (idleMinutes >= 20) {
+                setEmotion('sad');
+                showBubble('……zzZ', 'whisper', 5000);
+                return;
+            }
+            if (idleMinutes >= 10) {
+                setEmotion('sad');
+                showBubble(randomLine('idleClingy'), 'whisper', 4000);
+                return;
+            }
+            if (idleMinutes >= 5) {
+                showBubble(randomLine('idleClingy'), 'normal', 3500);
+                return;
+            }
+
+            // 随机概率冒泡 (30%)
+            if (Math.random() < 0.3) {
+                if (slot === 'night') {
+                    showBubble(randomLine('idleNight'), 'whisper', 4000);
+                } else {
+                    showBubble(randomLine('idleNormal'), 'normal', 3500);
+                }
+            }
+        }
+
+        // ===== 手势回调（由 Kotlin 调用） =====
+
         function onTap() {
-            const emotions_cycle = ['idle', 'happy', 'surprised'];
-            const next = emotions_cycle[(emotions_cycle.indexOf(currentEmotion) + 1) % emotions_cycle.length];
+            resetIdleTimer();
+            const cycle = ['idle', 'happy', 'surprised'];
+            const next = cycle[(cycle.indexOf(currentEmotion) + 1) % cycle.length];
             setEmotion(next);
-            showBubble(randomLine('tap'));
+            showBubble(randomLine('tap'), 'normal');
         }
 
         function onDoubleTap() {
+            resetIdleTimer();
             setEmotion('angry');
-            showBubble(randomLine('doubleTap'));
+            showBubble(randomLine('doubleTap'), 'angry');
             setTimeout(() => setEmotion('idle'), 3000);
         }
 
         function onLongPress() {
+            resetIdleTimer();
             setEmotion('sad');
-            showBubble(randomLine('longPress'));
-            setTimeout(() => setEmotion('idle'), 4000);
+            showBubble(randomLine('longPress'), 'love', 4000);
+            setTimeout(() => setEmotion('idle'), 5000);
         }
 
-        // 随机自言自语
-        setInterval(() => {
-            if (Math.random() < 0.1 && currentEmotion === 'idle') {
-                showBubble(randomLine('idle'), 2500);
-            }
-        }, 30000);
+        // ===== AI 远程调用接口 =====
+
+        /**
+         * AI 推送气泡（Kotlin 通过 evaluateJavascript 调用）
+         * @param {string} text - 要说的话
+         * @param {string} emotion - 表情
+         * @param {string} style - 气泡风格
+         */
+        function aiSpeak(text, emotion, style) {
+            if (emotion) setEmotion(emotion);
+            showBubble(text, style || 'normal', 4000);
+        }
+
+        // ===== 初始化 =====
+        resetIdleTimer();
     </script>
 </body>
 </html>
