@@ -16,6 +16,7 @@ class OverlayService : Service() {
     private var windowManager: WindowManager? = null
     private var overlayView: WebView? = null
     private var params: WindowManager.LayoutParams? = null
+    private var senseManager: SenseManager? = null
 
     companion object {
         private const val CHANNEL_ID = "pet_overlay_channel"
@@ -33,8 +34,33 @@ class OverlayService : Service() {
         setupOverlay()
     }
 
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // 处理来自 SenseReceiver 的充电广播转发
+        intent?.action?.let { action ->
+            when (action) {
+                Intent.ACTION_POWER_CONNECTED -> {
+                    overlayView?.evaluateJavascript(
+                        "onSenseEvent('charging','connected')", null
+                    )
+                }
+                Intent.ACTION_POWER_DISCONNECTED -> {
+                    overlayView?.evaluateJavascript(
+                        "onSenseEvent('charging','disconnected')", null
+                    )
+                }
+                Intent.ACTION_BATTERY_LOW -> {
+                    overlayView?.evaluateJavascript(
+                        "onSenseEvent('battery','low')", null
+                    )
+                }
+            }
+        }
+        return START_STICKY
+    }
+
     override fun onDestroy() {
         super.onDestroy()
+        senseManager?.stop()
         overlayView?.let { windowManager?.removeView(it) }
     }
 
@@ -65,7 +91,15 @@ class OverlayService : Service() {
                 loadWithOverviewMode = true
             }
             setLayerType(View.LAYER_TYPE_HARDWARE, null)
-            webViewClient = WebViewClient()
+            webViewClient = object : WebViewClient() {
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    super.onPageFinished(view, url)
+                    // WebView 加载完成后启动感知系统
+                    senseManager = SenseManager(this@OverlayService).also {
+                        it.start(this@apply)
+                    }
+                }
+            }
             loadUrl("file:///android_asset/pet.html")
             setOnTouchListener(createTouchListener())
         }

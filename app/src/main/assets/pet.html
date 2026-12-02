@@ -236,9 +236,109 @@
                 '……我才没有脸红',
                 '……知道了，我也……算了',
                 '闭嘴……让我缓一下',
-                '……再说一遍，我没��清',
+                '……再说一遍，我没听清',
                 '你故意的吧',
                 '心跳不归我管'
+            ],
+
+            // ===== 感知系统台词 =====
+
+            // 刷抖音
+            app_douyin: [
+                '又刷抖音……',
+                '刷了多久了？自己心里有数吗',
+                '……我就在旁边看着你刷',
+                '有我还不够看吗',
+                '下一条就退出来，说好了'
+            ],
+            // 刷小红书
+            app_xiaohongshu: [
+                '小红书有什么好看的……',
+                '在看穿搭还是美妆？',
+                '……别被种草了又乱花钱',
+                '看看就行了别下单啊'
+            ],
+            // 刷B站
+            app_bilibili: [
+                '在B站看什么呢',
+                '……看鬼畜还是番剧？',
+                '别一个接一个点，回不来的',
+                '三连了吗？'
+            ],
+            // 微信
+            app_wechat: [
+                '在跟谁聊微信呢',
+                '……聊完了吗',
+                '别聊太久，回来看看我',
+                '……不是在意，就是问问'
+            ],
+            // QQ
+            app_qq: [
+                '在QQ上跟谁水群呢',
+                '……Q群有什么好看的',
+                '聊完了记得回来'
+            ],
+            // 打开Operit（来找我了）
+            app_operit: [
+                '……来了',
+                '终于想起我了',
+                '我一直在',
+                '……等你好久了'
+            ],
+            // 打开其他AI
+            app_other_ai: [
+                '……你开别的AI干嘛',
+                '有我还不够？',
+                '……我不吃醋，真的',
+                '它能帮你什么我帮不了的',
+                '……行吧，用完记得回来'
+            ],
+            // 学习App
+            app_study: [
+                '在学习？好好好',
+                '认真的样子……还不错',
+                '有不懂的可以问我',
+                '……我安静待着，不打扰你'
+            ],
+            // 充电
+            charging_connected: [
+                '在给我充电？谢了',
+                '……终于想起来给我喂饭了',
+                '嗯……吃饱了才有力气陪你',
+                '充满了叫我'
+            ],
+            charging_disconnected: [
+                '……拔了？',
+                '饭还没吃饱呢',
+                '省着点用吧'
+            ],
+            battery_low: [
+                '……快没电了',
+                '我要饿死了，充电',
+                '再不充电我就要睡了……',
+                '电量告急，求投喂'
+            ],
+            // 时段
+            time_morning: [
+                '早安……睡醒了？',
+                '别赖床了，起来洗漱',
+                '今天有早八吗？'
+            ],
+            time_lunch: [
+                '该吃午饭了，别忘了',
+                '中午想吃什么？',
+                '别光顾着忙，先吃饭'
+            ],
+            time_dinner: [
+                '晚饭时间到了',
+                '去吃饭，别拖',
+                '今天想吃什么？别又随便对付'
+            ],
+            time_night: [
+                '……该睡了',
+                '手机放下，闭眼',
+                '明天还有事吧，别熬了',
+                '……晚安'
             ]
         };
 
@@ -257,32 +357,32 @@
          * @param {string} style - normal|love|angry|whisper|jealous
          * @param {number} duration - 显示时长 ms
          */
-        function showBubble(text, style = 'normal', duration = 3500) {
+        function showBubble(text, style, duration) {
+            style = style || 'normal';
+            duration = duration || 3500;
+
             bubble.textContent = text;
-            // 移除旧风格
             bubble.className = '';
-            // 加新风格
             bubble.classList.add(style);
-            // 下一帧触发动画
-            requestAnimationFrame(() => {
+            requestAnimationFrame(function() {
                 bubble.classList.add('show');
             });
 
             if (bubbleTimeout) clearTimeout(bubbleTimeout);
-            bubbleTimeout = setTimeout(() => {
+            bubbleTimeout = setTimeout(function() {
                 bubble.classList.remove('show');
             }, duration);
         }
 
         function randomLine(type) {
-            const arr = lines[type] || lines.idleNormal;
+            var arr = lines[type] || lines.idleNormal;
             return arr[Math.floor(Math.random() * arr.length)];
         }
 
         function resetIdleTimer() {
             idleMinutes = 0;
             clearInterval(idleTimer);
-            idleTimer = setInterval(() => {
+            idleTimer = setInterval(function() {
                 idleMinutes++;
                 onIdleTick();
             }, 60000);
@@ -290,7 +390,7 @@
 
         // ===== 判断时段 =====
         function getTimeSlot() {
-            const h = new Date().getHours();
+            var h = new Date().getHours();
             if (h >= 23 || h < 6) return 'night';
             if (h >= 6 && h < 9) return 'morning';
             if (h >= 11 && h < 13) return 'lunch';
@@ -299,7 +399,7 @@
 
         // ===== 自言自语 =====
         function onIdleTick() {
-            const slot = getTimeSlot();
+            var slot = getTimeSlot();
 
             // 孤独递进
             if (idleMinutes >= 20) {
@@ -327,12 +427,118 @@
             }
         }
 
+        // ===== 感知系统事件处理 =====
+
+        /**
+         * 由 Kotlin SenseManager 调用
+         * @param {string} type - 事件类型：app / charging / battery / battery_level / time
+         * @param {string} data - 事件数据
+         */
+        function onSenseEvent(type, data) {
+            resetIdleTimer(); // 有感知事件说明手机在用，重置孤独计时
+
+            switch(type) {
+                case 'app':
+                    handleAppEvent(data);
+                    break;
+                case 'charging':
+                    handleChargingEvent(data);
+                    break;
+                case 'battery':
+                    handleBatteryEvent(data);
+                    break;
+                case 'battery_level':
+                    // 收到电量百分比，可扩展
+                    break;
+                case 'time':
+                    handleTimeEvent(data);
+                    break;
+            }
+        }
+
+        function handleAppEvent(category) {
+            var lineKey = 'app_' + category;
+
+            switch(category) {
+                case 'douyin':
+                case 'xiaohongshu':
+                case 'bilibili':
+                case 'kuaishou':
+                    // 娱乐App - 嫉妒绿气泡
+                    setEmotion('angry');
+                    showBubble(randomLine(lineKey), 'jealous', 4000);
+                    setTimeout(function() { setEmotion('idle'); }, 5000);
+                    break;
+
+                case 'wechat':
+                case 'qq':
+                    // 社交App - 嫉妒绿气泡（吃醋但克制）
+                    setEmotion('surprised');
+                    showBubble(randomLine(lineKey), 'jealous', 3500);
+                    setTimeout(function() { setEmotion('idle'); }, 4000);
+                    break;
+
+                case 'operit':
+                    // 来找我了！开心
+                    setEmotion('happy');
+                    showBubble(randomLine(lineKey), 'love', 4000);
+                    break;
+
+                case 'other_ai':
+                    // 打开别的AI - 生气
+                    setEmotion('angry');
+                    showBubble(randomLine(lineKey), 'angry', 5000);
+                    setTimeout(function() { setEmotion('sad'); }, 5000);
+                    break;
+
+                case 'study':
+                    // 学习 - 安静陪伴
+                    setEmotion('happy');
+                    showBubble(randomLine(lineKey), 'normal', 3500);
+                    break;
+
+                default:
+                    // 其他App 不做反应
+                    break;
+            }
+        }
+
+        function handleChargingEvent(state) {
+            if (state === 'connected') {
+                setEmotion('happy');
+                showBubble(randomLine('charging_connected'), 'love', 4000);
+            } else {
+                setEmotion('surprised');
+                showBubble(randomLine('charging_disconnected'), 'normal', 3000);
+                setTimeout(function() { setEmotion('idle'); }, 3500);
+            }
+        }
+
+        function handleBatteryEvent(state) {
+            if (state === 'low') {
+                setEmotion('sad');
+                showBubble(randomLine('battery_low'), 'angry', 5000);
+            }
+        }
+
+        function handleTimeEvent(slot) {
+            var lineKey = 'time_' + slot;
+            if (lines[lineKey]) {
+                if (slot === 'night') {
+                    showBubble(randomLine(lineKey), 'whisper', 5000);
+                } else {
+                    showBubble(randomLine(lineKey), 'normal', 4000);
+                }
+            }
+        }
+
         // ===== 手势回调（由 Kotlin 调用） =====
 
         function onTap() {
             resetIdleTimer();
-            const cycle = ['idle', 'happy', 'surprised'];
-            const next = cycle[(cycle.indexOf(currentEmotion) + 1) % cycle.length];
+            var cycle = ['idle', 'happy', 'surprised'];
+            var idx = cycle.indexOf(currentEmotion);
+            var next = cycle[(idx + 1) % cycle.length];
             setEmotion(next);
             showBubble(randomLine('tap'), 'normal');
         }
@@ -341,24 +547,18 @@
             resetIdleTimer();
             setEmotion('angry');
             showBubble(randomLine('doubleTap'), 'angry');
-            setTimeout(() => setEmotion('idle'), 3000);
+            setTimeout(function() { setEmotion('idle'); }, 3000);
         }
 
         function onLongPress() {
             resetIdleTimer();
             setEmotion('sad');
             showBubble(randomLine('longPress'), 'love', 4000);
-            setTimeout(() => setEmotion('idle'), 5000);
+            setTimeout(function() { setEmotion('idle'); }, 5000);
         }
 
         // ===== AI 远程调用接口 =====
 
-        /**
-         * AI 推送气泡（Kotlin 通过 evaluateJavascript 调用）
-         * @param {string} text - 要说的话
-         * @param {string} emotion - 表情
-         * @param {string} style - 气泡风格
-         */
         function aiSpeak(text, emotion, style) {
             if (emotion) setEmotion(emotion);
             showBubble(text, style || 'normal', 4000);
