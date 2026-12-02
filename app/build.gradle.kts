@@ -15,9 +15,9 @@ android {
         versionCode = 2
         versionName = "1.1.0"
 
-        // Supabase 配置 — 注册完填你自己的值
-        buildConfigField("String", "SUPABASE_URL", "\"https://YOUR_PROJECT.supabase.co\"")
-        buildConfigField("String", "SUPABASE_ANON_KEY", "\"YOUR_ANON_KEY\"")
+        // Supabase 配置
+        buildConfigField("String", "SUPABASE_URL", "\"https://hsqzmrktihfxvdihtfaf.supabase.co\"")
+        buildConfigField("String", "SUPABASE_ANON_KEY", "\"sb_publishable_HPTZMCcT9jo2u2_uvyRbdQ_17YRyQ6Z\"")
     }
 
     buildFeatures {
