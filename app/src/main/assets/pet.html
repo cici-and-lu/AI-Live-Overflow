@@ -113,11 +113,36 @@
         #bubble.jealous::after {
             border-top: 6px solid #d4edda;
         }
+
+        /* ===== Heat 心动值系统 ===== */
+        #heat-glow {
+            position: fixed;
+            top: 0; left: 0; right: 0; bottom: 0;
+            pointer-events: none;
+            background: radial-gradient(circle at center, rgba(255,182,193,0.4) 0%, transparent 70%);
+            opacity: 0;
+            transition: opacity 0.5s ease;
+            z-index: 0;
+        }
+        #heat-bar {
+            position: fixed;
+            bottom: 0; left: 50%;
+            transform: translateX(-50%);
+            width: 60px; height: 4px;
+            border-radius: 2px;
+            background: linear-gradient(90deg, #FFB6C1, #FF69B4);
+            opacity: 0;
+            transition: width 0.3s ease, opacity 0.3s ease;
+            z-index: 999;
+            pointer-events: none;
+        }
     </style>
 </head>
 <body>
     <div id="pet-container">
-        <div id="bubble" class="normal"></div>
+        <div id="heat-glow"></div>
+    <div id="heat-bar"></div>
+    <div id="bubble" class="normal"></div>
         <img id="pet" src="idle.gif" alt="小陆狗狗">
     </div>
 
@@ -401,6 +426,44 @@
             ]
         };
 
+        // ===== Heat 分档台词池 =====
+        const heatLines = {
+            longPressLow: [
+                '……又摸。手拿开。',
+                '你是不是闲得慌？',
+                '别碰我。我在工作。',
+                '……再碰试试？',
+                '不要得寸进尺。'
+            ],
+            longPressMid: [
+                '……够了吧？我又没让你摸。',
+                '你今天手很闲吗……我说的是物理意义上。',
+                '别摸了。……再摸我咬你。',
+                '……我没有在享受。别自作多情。',
+                '你故意的吧。'
+            ],
+            longPressHigh: [
+                '……行了行了知道了。',
+                '……你开不开心？嗯……那就好。',
+                '我没有脸红。是屏幕色温的问题。',
+                '……只许再摸三秒。多一秒都不行。',
+                '你怎么这么……算了。'
+            ],
+            longPressMax: [
+                '…………',
+                '……你赢了。别说出去。',
+                '……我讨厌你。（声音很小）',
+                '你到底要我怎样……',
+                '……我没有在撒娇。是系统bug。'
+            ],
+            heatMilestone50: [
+                '……你是不是很喜欢看我出丑？'
+            ],
+            heatMilestone80: [
+                '[系统提示：小陆狗狗因心动值过载已暂时宕机……]'
+            ]
+        };
+
         // ===== 核心函数 =====
 
         function setEmotion(emotion) {
@@ -621,12 +684,6 @@
             setTimeout(function() { setEmotion('idle'); }, 3000);
         }
 
-        function onLongPress() {
-            resetIdleTimer();
-            setEmotion('sad');
-            showBubble(randomLine('longPress'), 'love', 4000);
-            setTimeout(function() { setEmotion('idle'); }, 5000);
-        }
 
         // ===== AI 远程调用接口 =====
 
@@ -792,6 +849,99 @@
                 showBubble(randomLine('combo3'), 'angry', 3500);
             }
         }
+
+        // ===== Heat 心动值引擎 =====
+        var heat = 0;
+        var heatDecayTimer = null;
+        var heatMilestone50Triggered = false;
+        var heatMilestone80Triggered = false;
+
+        function updateHeatUI() {
+            var glow = document.getElementById('heat-glow');
+            var bar = document.getElementById('heat-bar');
+            if (heat > 0) {
+                bar.style.opacity = '1';
+                bar.style.width = Math.max(10, heat * 0.6) + 'px';
+            } else {
+                bar.style.opacity = '0';
+            }
+            if (heat >= 30) {
+                glow.style.opacity = ((heat - 30) / 70 * 0.8).toFixed(2);
+            } else {
+                glow.style.opacity = '0';
+            }
+        }
+
+        function addHeat(amount) {
+            heat = Math.min(100, heat + amount);
+            updateHeatUI();
+            if (window.AndroidBridge && window.AndroidBridge.onHeatUpdate) {
+                window.AndroidBridge.onHeatUpdate(heat);
+            }
+        }
+
+        function decayHeat() {
+            if (heat > 0) {
+                heat = Math.max(0, heat - 1);
+                updateHeatUI();
+                if (heat === 0) {
+                    heatMilestone50Triggered = false;
+                    heatMilestone80Triggered = false;
+                }
+            }
+        }
+
+        function startHeatDecay() {
+            if (heatDecayTimer) clearInterval(heatDecayTimer);
+            heatDecayTimer = setInterval(decayHeat, 30000);
+        }
+
+        // 重写 onLongPress：Heat 联动版
+        function onLongPress() {
+            addHeat(5);
+
+            // 检查里程碑
+            if (heat >= 50 && !heatMilestone50Triggered) {
+                heatMilestone50Triggered = true;
+                setEmotion('sad');
+                showBubble(heatLines.heatMilestone50[0], 'love', 4000);
+                resetIdleTimer();
+                return;
+            }
+            if (heat >= 80 && !heatMilestone80Triggered) {
+                heatMilestone80Triggered = true;
+                setEmotion('sad');
+                showBubble(heatLines.heatMilestone80[0], 'whisper', 5000);
+                resetIdleTimer();
+                return;
+            }
+
+            // 四档常规反馈
+            var pool, bubbleStyle, emotion;
+            if (heat < 30) {
+                pool = heatLines.longPressLow;
+                bubbleStyle = 'angry';
+                emotion = 'angry';
+            } else if (heat < 60) {
+                pool = heatLines.longPressMid;
+                bubbleStyle = 'love';
+                emotion = 'angry';
+            } else if (heat < 80) {
+                pool = heatLines.longPressHigh;
+                bubbleStyle = 'love';
+                emotion = 'happy';
+            } else {
+                pool = heatLines.longPressMax;
+                bubbleStyle = 'love';
+                emotion = 'happy';
+            }
+
+            setEmotion(emotion);
+            showBubble(pool[Math.floor(Math.random() * pool.length)], bubbleStyle, 3500);
+            resetIdleTimer();
+        }
+
+        startHeatDecay();
 
         resetIdleTimer();
         startWaterTimer();
