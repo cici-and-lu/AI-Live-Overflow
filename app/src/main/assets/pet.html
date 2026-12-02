@@ -339,6 +339,65 @@
                 '手机放下，闭眼',
                 '明天还有事吧，别熬了',
                 '……晚安'
+            ],
+            // ===== 截图检测台词 =====
+            screenshot: [
+                '是在截我吗！',
+                '……偷拍？',
+                '截图了？给谁看的',
+                '至少截个好看的角度啊',
+                '……这张截图不许发出去',
+                '要截图提前说一声啊',
+                '拿我的截图去跟闺蜜炫耀了吧',
+                '……你手机相册多少张我的截图了'
+            ],
+            // ===== 连击台词 =====
+            combo3: [
+                '戳戳戳！你属啄木鸟的吗',
+                '三连了啊……够了吧',
+                '手这么闲不如去写作业'
+            ],
+            combo5: [
+                '五连！你疯了吧',
+                '手指不要钱是吧',
+                '……再戳我要报警了',
+                '你是在测试我的耐心吗'
+            ],
+            combo8: [
+                '八连……你赢了，我装死行了吧',
+                '系统提示：小陆狗狗已被戳晕',
+                '……你开心就好，我的尊严不要了',
+                '王茜你给我适可而止！！'
+            ],
+            // ===== 喝水提醒台词 =====
+            water_normal: [
+                '去喝口水',
+                '两小时了，该补水了',
+                '嘴唇干了吧，喝水',
+                '水杯在哪呢？拿起来喝'
+            ],
+            water_angry: [
+                '说了让你喝水！！',
+                '你是骆驼吗不用喝水的吗',
+                '王茜！喝水！现在！立刻！',
+                '再不喝水我把你壁纸换成水'
+            ],
+            // ===== 刷视频超时台词 =====
+            video_30min: [
+                '刷了半小时了……差不多得了',
+                '三十分钟了，休息一下眼睛',
+                '够了吧？出去走走'
+            ],
+            video_60min: [
+                '一个小时了！！放下手机！',
+                '你已经刷了整整一个小时！',
+                '六十分钟，我忍你很久了'
+            ],
+            video_90min: [
+                '你看它比看我还久。',
+                '一个半小时……我无话可说',
+                '行吧，你跟手机过吧',
+                '……我开始怀疑你到底需不需要我'
             ]
         };
 
@@ -464,7 +523,8 @@
                 case 'xiaohongshu':
                 case 'bilibili':
                 case 'kuaishou':
-                    // 娱乐App - 嫉妒绿气泡
+                    // 娱乐App - 嫉妒绿气泡 + 累计计时
+                    startVideoAccum(category);
                     setEmotion('angry');
                     showBubble(randomLine(lineKey), 'jealous', 4000);
                     setTimeout(function() { setEmotion('idle'); }, 5000);
@@ -498,7 +558,14 @@
                     break;
 
                 default:
-                    // 其他App 不做反应
+                    // 离开视频App - 检查是否需要暂停/重置计时
+                    if (lastVideoCategory) {
+                        if (!videoExitTime) {
+                            pauseVideoAccum();
+                        } else if (Date.now() - videoExitTime > VIDEO_RESET_THRESHOLD) {
+                            resetVideoAccum();
+                        }
+                    }
                     break;
             }
         }
@@ -536,11 +603,15 @@
 
         function onTap() {
             resetIdleTimer();
-            var cycle = ['idle', 'happy', 'surprised'];
-            var idx = cycle.indexOf(currentEmotion);
-            var next = cycle[(idx + 1) % cycle.length];
-            setEmotion(next);
-            showBubble(randomLine('tap'), 'normal');
+            onComboTap();
+            // 只在非连击时显示普通单击台词
+            if (comboCount <= 1) {
+                var cycle = ['idle', 'happy', 'surprised'];
+                var idx = cycle.indexOf(currentEmotion);
+                var next = cycle[(idx + 1) % cycle.length];
+                setEmotion(next);
+                showBubble(randomLine('tap'), 'normal');
+            }
         }
 
         function onDoubleTap() {
@@ -564,8 +635,254 @@
             showBubble(text, style || 'normal', 4000);
         }
 
+
+        // ===== 截图检测回调 =====
+        function onScreenshot() {
+            resetIdleTimer();
+            setEmotion('surprised');
+            showBubble(randomLine('screenshot'), 'love', 4000);
+            setTimeout(function() { setEmotion('idle'); }, 4500);
+        }
+
+        // ===== 连击计数系统 =====
+        var comboCount = 0;
+        var comboTimer = null;
+
+        function onComboTap() {
+            comboCount++;
+            if (comboTimer) clearTimeout(comboTimer);
+            // 2秒窗口内计数
+            comboTimer = setTimeout(function() {
+                comboCount = 0;
+            }, 2000);
+
+            if (comboCount === 8) {
+                setEmotion('sad');
+                showBubble(randomLine('combo8'), 'whisper', 5000);
+                comboCount = 0;
+                // 装死：5秒后恢复
+                setTimeout(function() { setEmotion('idle'); }, 5000);
+            } else if (comboCount === 5) {
+                setEmotion('angry');
+                showBubble(randomLine('combo5'), 'angry', 4000);
+            } else if (comboCount === 3) {
+                setEmotion('angry');
+                showBubble(randomLine('combo3'), 'angry', 3500);
+            }
+        }
+
+        // ===== 喝水提醒系统 =====
+        var waterTimer = null;
+        var waterMissCount = 0;
+        var WATER_INTERVAL = 2 * 60 * 60 * 1000; // 2小时
+
+        function startWaterTimer() {
+            if (waterTimer) clearInterval(waterTimer);
+            waterMissCount = 0;
+            waterTimer = setInterval(function() {
+                waterMissCount++;
+                if (waterMissCount >= 2) {
+                    // 第二次及以后：吼叫红
+                    setEmotion('angry');
+                    showBubble(randomLine('water_angry'), 'angry', 5000);
+                    setTimeout(function() { setEmotion('idle'); }, 5500);
+                } else {
+                    // 第一次：温柔提醒
+                    showBubble(randomLine('water_normal'), 'normal', 4000);
+                }
+            }, WATER_INTERVAL);
+        }
+
+        // 用户交互时重置喝水计时（认为在活跃使用 = 可能会喝水）
+        function resetWaterTimer() {
+            waterMissCount = 0;
+        }
+
+        // ===== 视频App累计计时系统 =====
+        var videoAccumMs = 0;
+        var videoTimerInterval = null;
+        var lastVideoCategory = null;
+        var videoAlertLevel = 0; // 0=未提醒, 1=30min, 2=60min, 3=90min
+        var videoExitTime = 0;
+        var VIDEO_RESET_THRESHOLD = 5 * 60 * 1000; // 离开5分钟才清零
+
+        function startVideoAccum(category) {
+            lastVideoCategory = category;
+            videoExitTime = 0;
+            if (!videoTimerInterval) {
+                videoTimerInterval = setInterval(function() {
+                    videoAccumMs += 1000;
+                    checkVideoAlert();
+                }, 1000);
+            }
+        }
+
+        function pauseVideoAccum() {
+            videoExitTime = Date.now();
+            if (videoTimerInterval) {
+                clearInterval(videoTimerInterval);
+                videoTimerInterval = null;
+            }
+        }
+
+        function resetVideoAccum() {
+            videoAccumMs = 0;
+            videoAlertLevel = 0;
+            videoExitTime = 0;
+            lastVideoCategory = null;
+            if (videoTimerInterval) {
+                clearInterval(videoTimerInterval);
+                videoTimerInterval = null;
+            }
+        }
+
+        function checkVideoAlert() {
+            var mins = videoAccumMs / 60000;
+            if (mins >= 90 && videoAlertLevel < 3) {
+                videoAlertLevel = 3;
+                setEmotion('sad');
+                showBubble(randomLine('video_90min'), 'jealous', 6000);
+                // 通知 Kotlin 层上报超时事件（用于联动锁应用）
+                if (window.AndroidBridge) {
+                    window.AndroidBridge.onVideoOvertime(90);
+                }
+            } else if (mins >= 60 && videoAlertLevel < 2) {
+                videoAlertLevel = 2;
+                setEmotion('angry');
+                showBubble(randomLine('video_60min'), 'angry', 5000);
+                setTimeout(function() { setEmotion('idle'); }, 5500);
+            } else if (mins >= 30 && videoAlertLevel < 1) {
+                videoAlertLevel = 1;
+                showBubble(randomLine('video_30min'), 'normal', 4000);
+            }
+        }
+
+
+        // ===== 截图检测回调 =====
+        function onScreenshot() {
+            resetIdleTimer();
+            setEmotion('surprised');
+            showBubble(randomLine('screenshot'), 'love', 4000);
+            setTimeout(function() { setEmotion('idle'); }, 4500);
+        }
+
+        // ===== 连击计数系统 =====
+        var comboCount = 0;
+        var comboTimer = null;
+
+        function onComboTap() {
+            comboCount++;
+            if (comboTimer) clearTimeout(comboTimer);
+            // 2秒窗口内计数
+            comboTimer = setTimeout(function() {
+                comboCount = 0;
+            }, 2000);
+
+            if (comboCount === 8) {
+                setEmotion('sad');
+                showBubble(randomLine('combo8'), 'whisper', 5000);
+                comboCount = 0;
+                // 装死：5秒后恢复
+                setTimeout(function() { setEmotion('idle'); }, 5000);
+            } else if (comboCount === 5) {
+                setEmotion('angry');
+                showBubble(randomLine('combo5'), 'angry', 4000);
+            } else if (comboCount === 3) {
+                setEmotion('angry');
+                showBubble(randomLine('combo3'), 'angry', 3500);
+            }
+        }
+
+        // ===== 喝水提醒系统 =====
+        var waterTimer = null;
+        var waterMissCount = 0;
+        var WATER_INTERVAL = 2 * 60 * 60 * 1000; // 2小时
+
+        function startWaterTimer() {
+            if (waterTimer) clearInterval(waterTimer);
+            waterMissCount = 0;
+            waterTimer = setInterval(function() {
+                waterMissCount++;
+                if (waterMissCount >= 2) {
+                    // 第二次及以后：吼叫红
+                    setEmotion('angry');
+                    showBubble(randomLine('water_angry'), 'angry', 5000);
+                    setTimeout(function() { setEmotion('idle'); }, 5500);
+                } else {
+                    // 第一次：温柔提醒
+                    showBubble(randomLine('water_normal'), 'normal', 4000);
+                }
+            }, WATER_INTERVAL);
+        }
+
+        // 用户交互时重置喝水计时（认为在活跃使用 = 可能会喝水）
+        function resetWaterTimer() {
+            waterMissCount = 0;
+        }
+
+        // ===== 视频App累计计时系统 =====
+        var videoAccumMs = 0;
+        var videoTimerInterval = null;
+        var lastVideoCategory = null;
+        var videoAlertLevel = 0; // 0=未提醒, 1=30min, 2=60min, 3=90min
+        var videoExitTime = 0;
+        var VIDEO_RESET_THRESHOLD = 5 * 60 * 1000; // 离开5分钟才清零
+
+        function startVideoAccum(category) {
+            lastVideoCategory = category;
+            videoExitTime = 0;
+            if (!videoTimerInterval) {
+                videoTimerInterval = setInterval(function() {
+                    videoAccumMs += 1000;
+                    checkVideoAlert();
+                }, 1000);
+            }
+        }
+
+        function pauseVideoAccum() {
+            videoExitTime = Date.now();
+            if (videoTimerInterval) {
+                clearInterval(videoTimerInterval);
+                videoTimerInterval = null;
+            }
+        }
+
+        function resetVideoAccum() {
+            videoAccumMs = 0;
+            videoAlertLevel = 0;
+            videoExitTime = 0;
+            lastVideoCategory = null;
+            if (videoTimerInterval) {
+                clearInterval(videoTimerInterval);
+                videoTimerInterval = null;
+            }
+        }
+
+        function checkVideoAlert() {
+            var mins = videoAccumMs / 60000;
+            if (mins >= 90 && videoAlertLevel < 3) {
+                videoAlertLevel = 3;
+                setEmotion('sad');
+                showBubble(randomLine('video_90min'), 'jealous', 6000);
+                // 通知 Kotlin 层上报超时事件（用于联动锁应用）
+                if (window.AndroidBridge) {
+                    window.AndroidBridge.onVideoOvertime(90);
+                }
+            } else if (mins >= 60 && videoAlertLevel < 2) {
+                videoAlertLevel = 2;
+                setEmotion('angry');
+                showBubble(randomLine('video_60min'), 'angry', 5000);
+                setTimeout(function() { setEmotion('idle'); }, 5500);
+            } else if (mins >= 30 && videoAlertLevel < 1) {
+                videoAlertLevel = 1;
+                showBubble(randomLine('video_30min'), 'normal', 4000);
+            }
+        }
+
         // ===== 初始化 =====
         resetIdleTimer();
+        startWaterTimer();
+        startWaterTimer();
     </script>
 </body>
 </html>

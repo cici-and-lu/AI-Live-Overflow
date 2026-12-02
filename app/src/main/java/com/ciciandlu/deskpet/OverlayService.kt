@@ -8,6 +8,7 @@ import android.os.IBinder
 import android.view.*
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.webkit.JavascriptInterface
 import android.webkit.WebSettings
 import androidx.core.app.NotificationCompat
 
@@ -17,7 +18,17 @@ class OverlayService : Service() {
     private var overlayView: WebView? = null
     private var params: WindowManager.LayoutParams? = null
     private var senseManager: SenseManager? = null
+    private var screenshotObserver: ScreenshotObserver? = null
     private var supabaseManager: SupabaseManager? = null
+
+    // JS -> Kotlin 桥接：视频超时回调
+    inner class VideoBridge {
+        @JavascriptInterface
+        fun onVideoOvertime(minutes: Int) {
+            // 上报到 Supabase，工作流监听后联动 Shizuku 锁应用
+            supabaseManager?.pushEvent("video_overtime", minutes.toString())
+        }
+    }
 
     companion object {
         private const val CHANNEL_ID = "pet_overlay_channel"
@@ -67,6 +78,7 @@ class OverlayService : Service() {
         super.onDestroy()
         senseManager?.stop()
         supabaseManager?.stop()
+        screenshotObserver?.stop()
         overlayView?.let { windowManager?.removeView(it) }
     }
 
@@ -97,6 +109,7 @@ class OverlayService : Service() {
                 loadWithOverviewMode = true
             }
             setLayerType(View.LAYER_TYPE_HARDWARE, null)
+            addJavascriptInterface(VideoBridge(), "AndroidBridge")
             webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
@@ -106,6 +119,9 @@ class OverlayService : Service() {
                     }
                     supabaseManager = SupabaseManager().also {
                         it.start(this@apply)
+                    }
+                    screenshotObserver = ScreenshotObserver(this@apply).also {
+                        it.start()
                     }
                 }
             }
