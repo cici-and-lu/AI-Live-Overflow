@@ -424,6 +424,17 @@
                 '行吧，你跟手机过吧',
                 '……我开始怀疑你到底需不需要我'
             ]
+            // ===== 刷视频周期碎碎念（每10分钟） =====
+            video_nag: [
+                '还在刷啊……',
+                '又过了十分钟，知道吗',
+                '……我在这儿等你呢',
+                '眼睛不要了？',
+                '你再刷我就生气了',
+                '手机都快替你累了',
+                '要不要我帮你计个时？哦等等我已经在计了',
+                '刷到好看的了？……算了我不想知道'
+            ],
         };
 
         // ===== Heat 分档台词池 =====
@@ -787,19 +798,22 @@
             videoAlertLevel = 0;
             videoExitTime = 0;
             lastVideoCategory = null;
+            lastNagMin = 0;
             if (videoTimerInterval) {
                 clearInterval(videoTimerInterval);
                 videoTimerInterval = null;
             }
         }
 
+        var lastNagMin = 0; // 上次碎碎念时的分钟数
         function checkVideoAlert() {
             var mins = videoAccumMs / 60000;
+            // 阈值提醒（30/60/90分钟）
             if (mins >= 90 && videoAlertLevel < 3) {
                 videoAlertLevel = 3;
                 setEmotion('sad');
                 showBubble(randomLine('video_90min'), 'jealous', 6000);
-                // 通知 Kotlin 层上报超时事件（用于联动锁应用）
+                lastNagMin = Math.floor(mins / 10) * 10;
                 if (window.AndroidBridge) {
                     window.AndroidBridge.onVideoOvertime(90);
                 }
@@ -807,10 +821,21 @@
                 videoAlertLevel = 2;
                 setEmotion('angry');
                 showBubble(randomLine('video_60min'), 'angry', 5000);
+                lastNagMin = Math.floor(mins / 10) * 10;
                 setTimeout(function() { setEmotion('idle'); }, 5500);
             } else if (mins >= 30 && videoAlertLevel < 1) {
                 videoAlertLevel = 1;
                 showBubble(randomLine('video_30min'), 'normal', 4000);
+                lastNagMin = Math.floor(mins / 10) * 10;
+            } else {
+                // 每10分钟碎碎念一次（避开阈值提醒刚弹的时间）
+                var tenBlock = Math.floor(mins / 10) * 10;
+                if (tenBlock > 0 && tenBlock > lastNagMin) {
+                    lastNagMin = tenBlock;
+                    setEmotion('angry');
+                    showBubble(randomLine('video_nag'), 'jealous', 4000);
+                    setTimeout(function() { setEmotion('idle'); }, 4500);
+                }
             }
         }
 
