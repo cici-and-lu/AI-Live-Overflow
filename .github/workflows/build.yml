@@ -1,10 +1,8 @@
 name: 构建APK
-
 on:
   push:
     branches: [ main ]
   workflow_dispatch:
-
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -18,6 +16,25 @@ jobs:
       with:
         java-version: '17'
         distribution: 'temurin'
+
+    - name: 恢复 debug keystore 缓存
+      id: cache-keystore
+      uses: actions/cache@v4
+      with:
+        path: ~/.android/debug.keystore
+        key: debug-keystore-v1
+
+    - name: 生成固定 debug keystore
+      if: steps.cache-keystore.outputs.cache-hit != 'true'
+      run: |
+        mkdir -p ~/.android
+        keytool -genkeypair -v \
+          -keystore ~/.android/debug.keystore \
+          -alias androiddebugkey \
+          -keyalg RSA -keysize 2048 \
+          -validity 36500 \
+          -storepass android -keypass android \
+          -dname "CN=ciciandlu,OU=deskpet,O=ciciandlu,L=Lanzhou,ST=Gansu,C=CN"
 
     - name: 设置 Gradle
       uses: gradle/actions/setup-gradle@v4
